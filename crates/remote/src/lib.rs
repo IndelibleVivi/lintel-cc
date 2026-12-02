@@ -441,6 +441,16 @@ fn diagnose(
         "runner_rejected" => ("runner", "远端 runner 返回了明确的请求错误。", &["按照原始错误 code/message 核对请求范围、计划与 runner 版本。"]),
         "invalid_json" => ("response", "远端输出不是完整的 Lintel JSON 响应。", &["确认非交互 shell 启动文件不会向 stdout 打印欢迎信息，并检查 lintel request 是否输出单个 JSON Envelope。"]),
         "protocol_invalid" => ("response", "远端 JSON 不符合 Lintel response Envelope。", &["核对两端 Lintel 协议/版本，确认远端 lintel 命令没有被其他程序占用。"]),
+        "output_limit" if matches!(payload["command"].as_str(), Some("plan_import" | "plan_show")) => (
+            "response",
+            "远程预览超出 2 MiB，未在此入口得到可批准的完整计划。",
+            &["若已知计划 ID，在目标用户的 CLI 中执行 lintel plan show ID 审阅原计划；也可明确缩小选择后重新预览。不要将此响应视作批准。"],
+        ),
+        "output_limit" if payload["command"] == "job" => (
+            "response",
+            "原任务仍在原目标，完整回执超出 2 MiB。",
+            &["使用同一 alias 和原 ID 调用有界历史详情 job_detail_page；旧 runner 不支持分页时，在目标用户的 CLI 查原任务。此读取不会重新核对或重放。"],
+        ),
         "output_limit" => ("response", "远端响应超过上限。", &["缩小请求范围，并检查远端 runner 输出是否异常。"]),
         "deadline" => ("response", "远程请求超时，已超过控制端等待时限。", &["SSH 连接或远端处理尚未完成；检查网络及 runner 状态。"]),
         _ => ("response", "远程响应中断，结果尚未确认。", &["检查网络及 runner 状态。"]),
@@ -1369,12 +1379,24 @@ impl Controller {
                         if payload["request"]["command"] == "job_detail_page" {
                             let mut request = payload["request"].clone();
                             request["job_id"] = record["lookup_id"].clone();
-                            return self.runner_call(
+                            let response = self.runner_call(
                                 alias,
                                 &request,
                                 false,
                                 record.get("runner_digest"),
-                            );
+                            )?;
+                            if response["ok"] == true
+                                && (response["data"]["job_id"] != record["lookup_id"]
+                                    || response["data"]["section"]
+                                        != request["section"].as_str().unwrap_or("header"))
+                            {
+                                return Err(failure(
+                                    "receipt_mismatch",
+                                    "远端详情与原任务或所选区段不匹配；未更新原任务状态",
+                                ));
+                            }
+                            // A bounded page is a snapshot, not reconciliation.
+                            return Ok(response);
                         }
                         return self.query(alias, &path, record);
                     }

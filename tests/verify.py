@@ -235,10 +235,10 @@ CHECKS: List[Check] = [
     _check("work-scale", "release 256 MiB/member, 1 GiB package and 10,000-file runtime evidence", "independent", PYTHON, "tests/work_scale_journey.py", paths=(Path(os.environ.get("LINTEL_SCALE_RUNNER", str(ROOT / "target/release/lintel"))),), independent=True, requires="explicit release runner and temporary filesystem with >=16 GiB free; LINTEL_SCALE_RUNNER/LINTEL_SCALE_TMPDIR/LINTEL_SCALE_REPORT select local evidence paths", reason="slow independent capacity/resource acceptance; never implicit default or production data"),
     _check("remote-task-ui", "built App original SSH task/reopen/conflict/separate restore (synthetic transport)",
            "independent", *(NODE or "node", "tests/remote_task_ui_journey.mjs"),
-           tools=("node",), paths=(
+           tools=("node", "cargo"), paths=(
                Path(os.environ["PLAYWRIGHT_MODULE"]) if os.environ.get("PLAYWRIGHT_MODULE") else ROOT / "extensions/browser/node_modules/playwright",
-               ROOT / "apps/desktop/dist/index.html"), loopback=True,
-           independent=True, reason="headless Chromium recovery UI evidence; SSH/invoke/registry are synthetic"),
+               ROOT / "apps/desktop/dist/index.html"), loopback=True, build=_CARGO_BUILD_RUNNER,
+           independent=True, reason="Chromium with the real CLI catalog and synthetic SSH/invoke/registry"),
     _check("linux-vm-control-test", "disposable VM launcher and barrier control-flow tests (no VM)", "python",
            PYTHON, "-m", "unittest", "discover", "-s", "tests/fixtures/linux_vm", "-v"),
     _check("linux-vm-runtime", "disposable Ubuntu VM systemd/PAM/logout/cgroup/reboot journey", "independent",

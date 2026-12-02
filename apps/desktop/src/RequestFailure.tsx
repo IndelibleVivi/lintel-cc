@@ -40,6 +40,10 @@ const localGuidanceKeys:Record<string,string>={
 const uiMessageKeys:Record<string,string>={
   NATIVE_REQUIRED:'api.nativeRequired',
   BRIDGE_UNAVAILABLE:'api.bridgeUnavailable',
+  FIXTURE_NATIVE_LAUNCH:'api.fixtureNativeLaunch',
+  FIXTURE_AUTH_RUNTIME:'api.fixtureAuthRuntime',
+  FIXTURE_UNSUPPORTED_OPERATION:'api.fixtureUnsupportedOperation',
+  FIXTURE_RUNNER_UNAVAILABLE:'api.fixtureRunnerUnavailable',
   stale_archive:'archive.stalePackage',
 };
 export function asError(error: unknown): Error { return error instanceof Error ? error : new Error(String(error)); }

@@ -2,7 +2,7 @@
 // registry lives in this harness across App reloads. Real PAM/SSH lifetime
 // evidence belongs to linux_vm_journey.py, not this rendered UI check.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
 import {mkdir, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +12,8 @@ import {stripVTControlCharacters} from 'node:util';
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const desktop=path.join(repo,'apps/desktop');
 const {chromium}=await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE || path.join(repo,'extensions/browser/node_modules/playwright/index.mjs')).href);
+const capabilities = JSON.parse(execFileSync(path.join(repo, 'target/debug/lintel'), ['capabilities', '--json'], { encoding: 'utf8' }));
+assert.equal(capabilities.ok, true);
 const alias='synthetic-writing-server';
 const otherAlias='synthetic-other-server';
 const local={id:'11111111-1111-4111-8111-111111111111',name:'Synthetic local workspace',host:'local',surface:'claude-code',root:'/synthetic/local',executable:null,ownership:'registered',status:'discovered'};
@@ -33,7 +35,7 @@ function plan(restore=false){return {id:restore?restoreId:original,hash:restore?
 const ok=data=>({ok:true,data});
 async function invoke(command,args){
   const p=args.payload;calls.push({command,...p});
-  if(command==='inspect_cli')return ok({executable:args.executable,version:{version:'0.1.0',protocol:1,platform:'macos',architecture:'aarch64'},context:executionContext,candidate:{status:'unknown'},checked_at:Date.now()});
+  if(command==='inspect_cli')return ok({executable:args.executable,version:{version:'0.1.0',protocol:1,platform:'macos',architecture:'aarch64'},context:executionContext,capabilities:capabilities.data,candidate:{status:'unknown'},checked_at:Date.now()});
   if(command==='remote_request'){
     switch(p.op){
       case 'hosts':return ok({hosts:removed?[{alias:otherAlias}]:[{alias},{alias:otherAlias}],tasks,installations,launches,records_complete:recordErrors.length===0,record_errors:recordErrors});

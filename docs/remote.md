@@ -159,7 +159,7 @@ Tauri command 接受 `remote_request({ payload })`，返回单层 Envelope：`{o
 
 关联组件、容量预检和分页原件清单是目标主机上的有限只读入口；精确 `selected_paths` 沿用共享 work schema，经 stdin 完整传递，正式计划冻结所选原件，执行仍经独立 submit。无效路径、类别不符或后续页缺少原摘要在 SSH 前拒绝；旧 runner 不支持时明确报错，不能静默扩大为整类。
 
-记录摘要和分段详情使用 `jobs_page`／`job_detail_page`，256 KiB 页预算小于既有 2 MiB SSH 响应上限。详情按已有 task 的原 `lookup_id` 与冻结 runner 查询，不改本地 task、不创建提交 intent；已移除 alias 仅能读取持有的原 task。旧 runner 不支持时明确报错，不回退到全量 `jobs`，不扩容 SSH 或重发操作。大单条详情的限制与重新读取规则见 [core](core.md)。
+记录摘要和分段详情使用 `jobs_page`／`job_detail_page`，256 KiB 页预算小于既有 2 MiB SSH 响应上限。详情按已有 task 的原 `lookup_id` 与冻结 runner 查询，不改本地 task、不创建提交 intent；已移除 alias 仅能读取持有的原 task。旧 runner 不支持时明确报错，不回退到全量 `jobs`，不扩容 SSH 或重发操作。大单条详情的限制与重新读取规则见 [core](core.md)。完整回执超过 SSH 上限时，App 的原任务查询会打开同一 runner、同一原 ID 的分段快照。快照读取不更新控制端核对状态，记录为已接受时还需证实是否在运行。CLI 可向同一 alias 的 `lintel remote request ALIAS` 在 stdin 提交 `{"command":"job_detail_page","job_id":"原任务 ID","section":"header"}`。恢复预览从已核对的目标与原任务另行打开。远程导入预览超出 2 MiB 时，在目标端 CLI 审阅已知 ID 的原计划，或明确缩小选择后重新预览。
 
 ## 连接错误与本机诊断
 

@@ -50,7 +50,7 @@ npm ci
 npm run dev:synthetic
 ```
 
-Open the local URL printed in the terminal. This entry uses the real CLI with a fresh synthetic HOME/state and a visibly labelled test space. It is a browser-based development trial; the native macOS app is built separately. The temporary directory is retained for inspection. Personal logins and browser profiles are not used.
+Open the local URL printed in the terminal. This entry uses the real CLI with a fresh synthetic HOME/state and a visibly labelled test space. It is a browser-based development trial; the native macOS app is built separately. The temporary directory is retained for inspection. Personal logins and browser profiles are not used. You can practice querying original tasks, reading launch records and rechecking static authentication sources. Launches and runtime authentication checks use native entry points.
 
 In Work preservation, select the synthetic instructions and memory, preview an archive-only task, review the scope, approve it and read the archive from the original result. The source material is kept and no new configuration environment is created. See [First use](docs/start-here.en.md) for steps, expected results and native app builds.
 

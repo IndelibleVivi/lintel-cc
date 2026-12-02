@@ -102,16 +102,17 @@ try {
   await navigate('终端与 Agent'); await activity.getByText(/已提交的读取仍会继续/).waitFor();
   await page.getByPlaceholder('/path/to/lintel-cli/bin/lintel').fill('/synthetic/bin/lintel');
   await page.getByRole('button', { name: '核对 CLI 与上下文', exact: true }).click();
-  await activity.getByText(/还有 1 个请求等待/).waitFor();
-  assert.equal(calls.includes('context'), false, 'context stays queued behind the original read');
+  await page.getByLabel('Agent 操作交接包').waitFor();
+  assert.equal(calls.filter(command => command === 'context').length, 1, 'static context returns before the original read is released');
+  assert.equal(await activity.isVisible(), true, 'the archive read is still pending');
   await page.screenshot({ path: path.join(fixture, 'agent-wait-900-night.png') });
-  pendingRead(); await page.getByLabel('Agent 操作交接包').waitFor(); await activity.waitFor({ state: 'hidden' });
+  pendingRead(); await activity.waitFor({ state: 'hidden' });
   assert.equal(calls.filter(command => command === 'context').length, 1);
   assert.equal(await page.getByText('SYNTHETIC_NEXT_PAGE', { exact: true }).count(), 0, 'late reader results do not restore private content on another page');
   await navigate('会话与资料');
   assert.equal(await page.getByPlaceholder('当前交互临时使用').inputValue(), '');
   assert.equal(await page.locator('.archive-files button').count(), 0);
-  report.checks.push('leaving the page retains honest queue feedback, waits without bypassing core serialization, releases queued Agent context, clears private reader state, and ignores late pages');
+  report.checks.push('leaving the page retains honest queue feedback while static Agent context returns, clears private reader state, and ignores late pages');
   // A failed queued operation must release both the status and the queue.
   await page.getByLabel('加密包完整路径').fill('/synthetic/wrong.age');
   await page.getByPlaceholder('当前交互临时使用').fill('wrong synthetic secret'); unlockFailure = true;

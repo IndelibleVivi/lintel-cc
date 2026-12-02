@@ -241,6 +241,11 @@ impl Engine {
     }
     pub fn request(&self, r: Value) -> Value {
         let result = (|| {
+            // These readers already support atomic journal snapshots while
+            // a writer is active. Do not let a long scan occupy the writer lock.
+            if matches!(r["command"].as_str(), Some("jobs_page" | "job_detail_page")) {
+                return self.dispatch(&r);
+            }
             let lock_path = self.state.join("operation.lock");
             guard(&lock_path)?;
             let lock = OpenOptions::new()
@@ -253,7 +258,7 @@ impl Engine {
                 .open(lock_path)?;
             if lock.try_lock_exclusive().is_err() {
                 match r["command"].as_str() {
-                    Some("jobs" | "jobs_page" | "job_detail_page") => return self.dispatch(&r),
+                    Some("jobs") => return self.dispatch(&r),
                     Some("job") => {
                         let key = if r.get("job_id").is_some() {
                             "job_id"

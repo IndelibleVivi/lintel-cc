@@ -26,6 +26,9 @@ export type RequestDiagnostic = {
 export class RequestError extends Error {
   constructor(public code: string, message: string, public diagnostic?: RequestDiagnostic, public reason?: string) { super(message); }
 }
+export function remoteOutputLimited(error:unknown): boolean {
+  return error instanceof RequestError && error.diagnostic?.reason === 'output_limit';
+}
 export type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string; diagnostic?: RequestDiagnostic; reason?: string } };
 async function send<C extends keyof Api>(command: C, fields: Api[C]['request']): Promise<Api[C]['response']> {
   const payload = { command, ...fields };
@@ -33,9 +36,15 @@ async function send<C extends keyof Api>(command: C, fields: Api[C]['request']):
   if (transport === 'native') {
     envelope = await invoke('request', { payload });
   } else if (transport === 'synthetic') {
-    const response = await fetch('/__lintel_fixture/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    if (!response.ok) throw new RequestError('BRIDGE_UNAVAILABLE', tr('api.bridgeUnavailable'));
-    envelope = await response.json();
+    try {
+      const response = await fetch('/__lintel_fixture/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const result = await response.json() as Envelope<Api[C]['response']>;
+      const validFailure = result?.ok === false && typeof result.error?.code === 'string' && typeof result.error.message === 'string';
+      if (!validFailure && !(response.ok && result?.ok === true && 'data' in result)) throw new Error();
+      envelope = result;
+    } catch {
+      throw new RequestError('BRIDGE_UNAVAILABLE', tr('api.bridgeUnavailable'));
+    }
   } else {
     throw new RequestError('NATIVE_REQUIRED', tr('api.nativeRequired'));
   }
@@ -43,8 +52,8 @@ async function send<C extends keyof Api>(command: C, fields: Api[C]['request']):
   return envelope.data;
 }
 
-// Core holds one transaction lock for its local journal. Serialize this window
-// so its own independent reads do not compete with discovery or execution.
+// Serialize local discovery, reconciliation, writes and work-package reads.
+// The explicitly independent snapshots below already have a Core lock fallback.
 let coreQueue: Promise<unknown> = Promise.resolve();
 // Only finite operation names and host labels leave the transport closure.
 // Paths, passphrases, request fields and decoded content never enter this store.
@@ -82,6 +91,10 @@ function queued<C extends keyof Api>(queue: Promise<unknown>, owner: object, hos
   });
 }
 export function request<C extends keyof Api>(command: C, fields: Api[C]['request']): Promise<Api[C]['response']> {
+  // context creates no state. The bounded history readers can read an atomic
+  // snapshot while the writer owns operation.lock. A full job lookup can
+  // reconcile an original receipt and therefore stays serialized.
+  if (command === 'context' || command === 'jobs_page' || command === 'job_detail_page') return send(command, fields);
   const result = queued(coreQueue, localQueue, null, command, () => send(command, fields));
   coreQueue = result.catch(() => undefined);
   return result;

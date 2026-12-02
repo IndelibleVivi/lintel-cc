@@ -64,7 +64,10 @@ try{
   if(command==='inspect_cli'){
    if(!args.executable.startsWith('/'))return {ok:false,error:{code:'cli_absolute_path_required',message:'选择 CLI 的完整路径'}};
    const version=await processCall(['version','--json']),context=await processCall(['context','--json']);
-   return {ok:true,data:{executable:runner,version:version.data,context:context.data,candidate:{status:'unknown'},checked_at:1}};
+   const capabilities=await processCall(['capabilities','--json']);
+   const tasks=await processCall(['tasks','--json']);
+   assert.equal(capabilities.ok,true);
+   return {ok:true,data:{executable:runner,version:version.data,context:context.data,capabilities:capabilities.data,task_catalog_available:tasks.ok&&Array.isArray(tasks.data?.tasks),candidate:{status:'unknown'},checked_at:1}};
   }
   if(command==='remote_request')return {ok:true,data:{hosts:[],tasks:[],installations:[]}};
   assert.equal(command,'request');if(args.payload.command==='launch_request'&&launchFailure){calls.push(args.payload);return {ok:false,error:{code:'synthetic_connection_lost',message:'合成启动回复丢失；这里没有执行 Terminal launcher'}}}

@@ -157,6 +157,8 @@ fn inspect(path: &Path) -> Result<Value, &'static str> {
     }
     let description = static_call(&path, &["describe", "job", "--json"])?;
     let schema = static_call(&path, &["schema", "job"])?;
+    let task_catalog_available =
+        static_call(&path, &["tasks", "--json"]).is_ok_and(|tasks| tasks["tasks"].is_array());
     if identity(&path)? != before {
         return Err("cli_changed_during_check");
     }
@@ -197,7 +199,7 @@ fn inspect(path: &Path) -> Result<Value, &'static str> {
         return Err("cli_changed_during_check");
     }
     Ok(
-        json!({"executable":path,"version":version,"capabilities":capabilities,"context":context,"job_description":description,"job_schema":schema,"candidate":candidate,"checked_at":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()}),
+        json!({"executable":path,"version":version,"capabilities":capabilities,"context":context,"job_description":description,"job_schema":schema,"task_catalog_available":task_catalog_available,"candidate":candidate,"checked_at":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()}),
     )
 }
 #[tauri::command]

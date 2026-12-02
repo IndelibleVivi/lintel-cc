@@ -1,6 +1,6 @@
 import { LocalizedError } from './i18n';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
-import { requester, RequestError, transport, subscribePackageActivity, getPackageActivity } from './api';
+import { remoteOutputLimited, requester, RequestError, transport, subscribePackageActivity, getPackageActivity } from './api';
 import BrowserPanel from './BrowserPanel';
 import Clawd from './Clawd';
 import type { ClawdDestination } from './ClawdFlightMenu';
@@ -95,6 +95,11 @@ export default function App({ greeting }: { greeting: Greeting }) {
   // current locale after a language switch.
   const [notification, setNotification] = useState<'' | 'copied' | 'envCreated' | 'envRegistered' | 'supportSaved' | 'reactivated' | 'policyRecipeSaved'>('');
   const [flow, setFlowState] = useState<Flow | null>(null);
+  const flowRef=useRef(flow);
+  flowRef.current=flow;
+  const [boundedTask,setBoundedTask]=useState<{alias:string;planId:string}|null>(null);
+  const boundedRequester=useMemo(()=> boundedTask ? requester(boundedTask.alias) : null,[boundedTask]);
+  useEffect(()=>{if(page!=='history')setBoundedTask(null)},[page]);
   const [handoff, setHandoff] = useState<HandoffContext | null>(null);
   const [launchTarget, setLaunchTarget] = useState<{environment: Environment; hostAlias: string|null;proxyUrl?:string} | null>(null);
   const [cleanupRecipeSeed, setCleanupRecipeSeed] = useState<{ key: string; intent: CleanupRecipeIntent } | null>(null);
@@ -213,11 +218,35 @@ export default function App({ greeting }: { greeting: Greeting }) {
     catch (error) { if (activeHost.current === hostAlias) { setFlow(value => value === current ? { ...current, uncertain: true } : value); setError(asError(error)); } }
     finally { executionLock.current = false; if (activeHost.current === hostAlias) setBusy(''); }
   }
-  function reconcile() {
-    if (!flow?.plan) return; const source = flow;
-    void perform('reconcile', async () => { const found = source.hostAlias ? await remoteRequest<Receipt>({op:'reconnect',alias:source.hostAlias,plan_id:source.plan!.id}) : await requester(null)('job', { job_id: source.plan!.id }); if (activeHost.current !== hostAlias) return; setFlow(value => value === source ? { ...source, receipt: found, uncertain: false, initialPassphrase: undefined } : value); await refresh(); });
+  function openBoundedTask(alias:string,planId:string) {
+    setBoundedTask({alias,planId});
+    setDialog(null);
+    setFlow(null);
+    setPage('history');
   }
-  function refreshReceipt() { if (!flow?.receipt) return; const source = flow; void perform('query', async () => { const receipt = source.hostAlias ? await remoteRequest<Receipt>({ op:'reconnect', alias:source.hostAlias, plan_id:source.receipt!.plan_id }) : await requester(null)('job', { job_id: source.receipt!.id }); if (activeHost.current !== hostAlias) return; setFlow(value => value === source ? { ...source, receipt, initialPassphrase: undefined } : value); await refresh(); }); }
+  function queryFlow(source:Flow,localId:string,planId:string) {
+    void perform('query',async()=>{
+      let receipt:Receipt;
+      try {
+        receipt=source.hostAlias
+          ? await remoteRequest<Receipt>({op:'reconnect',alias:source.hostAlias,plan_id:planId})
+          : await requester(null)('job',{job_id:localId});
+      } catch(error) {
+        if (!source.hostAlias || !remoteOutputLimited(error)) throw error;
+        if (activeHost.current===hostAlias && flowRef.current===source) openBoundedTask(source.hostAlias,planId);
+        return;
+      }
+      if (activeHost.current!==hostAlias) return;
+      setFlow(value=>value===source?{...source,receipt,uncertain:false,initialPassphrase:undefined}:value);
+      await refresh();
+    });
+  }
+  function reconcile() {
+    if (flow?.plan) queryFlow(flow,flow.plan.id,flow.plan.id);
+  }
+  function refreshReceipt() {
+    if (flow?.receipt) queryFlow(flow,flow.receipt.id,flow.receipt.plan_id);
+  }
   function restore(receipt: Receipt) {
     const source = flow; const target = environments.find(env => env.id === receipt.environment_id) ?? null;
     if (!target && !receipt.network_change) { setError(new LocalizedError('app.restoreEnvMissing')); return; }
@@ -246,7 +275,7 @@ export default function App({ greeting }: { greeting: Greeting }) {
     <aside className="sidebar">
       <div className="brand"><strong>lintel<span className="brand-cursor">_</span></strong><button className="icon-button" aria-label={t(sidebarCollapsed ? 'app.expandSidebar' : 'app.collapseSidebar')} onClick={() => setSidebarCollapsed(value => !value)}><Icon name="sidebar" size={18}/></button></div>
       <button className="new-space" onClick={() => openAdd('create')}><span><Icon name="plus" size={15}/></span><span>{t('app.newEnv')}</span></button>
-      <nav aria-label={t('app.mainNav')}>{nav.map(item => <button key={item.id} className={`nav-item ${page === item.id ? 'active' : ''}`} title={t(item.key)} aria-current={page === item.id ? 'page' : undefined} onClick={() => {setPage(item.id);const task=({policy:'reduce_egress',work:'preserve_work',rebuild:'repair_cleanup_retire',history:'recover_results',sessions:'preserve_work'} as Partial<Record<Page,string>>)[item.id];if(task)setActiveTask(task);}}><Icon name={item.icon}/><span>{t(item.key)}</span></button>)}</nav>
+      <nav aria-label={t('app.mainNav')}>{nav.map(item => <button key={item.id} className={`nav-item ${page === item.id ? 'active' : ''}`} title={t(item.key)} aria-current={page === item.id ? 'page' : undefined} onClick={() => {setPage(item.id);setBoundedTask(null);const task=({policy:'reduce_egress',work:'preserve_work',rebuild:'repair_cleanup_retire',history:'recover_results',sessions:'preserve_work'} as Partial<Record<Page,string>>)[item.id];if(task)setActiveTask(task);}}><Icon name={item.icon}/><span>{t(item.key)}</span></button>)}</nav>
       <div className="sidebar-environments"><div className="nav-caption">{t('app.yourEnvironments')}<button className="icon-button" aria-label={t('app.addExistingEnv')} onClick={() => openAdd('register')}><Icon name="plus" size={13}/></button></div>{environments.map(env => <button key={env.id} className={`sidebar-environment ${env.id === selectedId ? 'chosen' : ''}`} onClick={() => { selectEnvironment(env.id); setPage('environments'); }} title={env.name}>{env.name.replace('Claude Code · ', '')}</button>)}</div>
       <div className="sidebar-bottom"><button className="nav-item" onClick={() => setDialog('help')} title={t('app.helpNav')}><Icon name="help"/><span>{t('app.helpNav')}</span></button><button className="profile-settings" onClick={() => setDialog('settings')} title={t('app.settingsModulesTitle')}><span className="profile-symbol">L</span><span><strong>{t('app.workspaceLabel')}</strong><small>{t('app.devPreviewLabel')}</small></span><Icon name="chevron" size={14}/></button></div>
     </aside>
@@ -297,8 +326,14 @@ export default function App({ greeting }: { greeting: Greeting }) {
           {page === 'agent' && <AgentPanel context={handoff ?? currentHandoff}/>}
           {page === 'history' && <>
             <div className="page-heading"><div><span className="eyebrow">03 / nothing lost in the shuffle</span><h1>{t('history.title')}</h1><p>{t('history.subtitle')}</p></div></div>
-            <HistoryPanel key={hostAlias ?? 'local'} filter={receiptFilter} onFilterChange={setReceiptFilter} refreshKey={lastCheck?.getTime()} send={request} hostAlias={hostAlias} environments={environments} selectedId={selectedId} onReceipt={receipt=>setFlow({hostAlias,environment:environments.find(env=>env.id===receipt.environment_id)??null,receipt})} onArchive={id=>{setArchiveJobId(id);setPage('sessions');}} onPlan={(environment,plan)=>setFlow({environment,plan})}/>
+            {boundedTask && boundedRequester ? <HistoryPanel
+              key={JSON.stringify([boundedTask.alias,boundedTask.planId])}
+              originalPlanId={boundedTask.planId} onLeaveOriginal={()=>setBoundedTask(null)}
+              filter="all" onFilterChange={()=>{}} send={boundedRequester} hostAlias={boundedTask.alias}
+              environments={[]} selectedId=""/>
+            : <><HistoryPanel key={hostAlias ?? 'local'} filter={receiptFilter} onFilterChange={setReceiptFilter} refreshKey={lastCheck?.getTime()} send={request} hostAlias={hostAlias} environments={environments} selectedId={selectedId} onReceipt={receipt=>setFlow({hostAlias,environment:environments.find(env=>env.id===receipt.environment_id)??null,receipt})} onArchive={id=>{setArchiveJobId(id);setPage('sessions');}} onPlan={(environment,plan)=>setFlow({environment,plan})}/>
             <LaunchRecords send={request} hostAlias={hostAlias} onHandoff={record=>{setHandoff({task:"recover_results",hostAlias,launch:record,environment:environments.find(e=>e.root===(record.root ?? record.config_root)),observedAt:new Date().toISOString()});setPage("agent");}}/><div className="inline-route"><ResourceLink resource="recovery-guide">{t('app.recoveryGuide')}</ResourceLink></div><div className="archive-shortcut"><Clawd small mood="pack"/><div><h3>{t('app.archiveTitle')}</h3><p>{t('app.archiveNote')}</p></div><button onClick={() => { setArchiveJobId(undefined); setPage('sessions'); }}>{t('app.viewArchive')}<Icon name="arrow" size={14}/></button></div><div className="support-footer"><span>{t('app.supportNote')}</span><button className="text-button" disabled={!!busy} onClick={supportPreview}>{t('app.supportPreview')}<Icon name="arrow" size={15}/></button></div>
+            </>}
           </>}
         </>}
       </main>
@@ -307,7 +342,7 @@ export default function App({ greeting }: { greeting: Greeting }) {
     {dialog === 'tasks' && <Modal title={t('app.startTask')} wide onClose={() => setDialog(null)}><div className="modal-body task-home"><TaskHelp onChooseTask={id => {setActiveTask(id);setDialog(null);}} onProtect={() => setPage('policy')} onWork={() => setPage('work')} onCleanup={() => setPage('rebuild')} onBrowser={() => setDialog('browser')} onRemote={() => setDialog('remote')} onRecovery={() => {setReceiptFilter('attention');setPage('history');}}/></div><div className="modal-footer"><button onClick={() => setDialog(null)}>{t('app.waitAWhile')}</button></div></Modal>}
     {dialog === 'add' && <Modal title={t(addMode === 'create' ? 'app.createEnvTitle' : 'app.addEnvTitle')} onClose={closeAdd}><form onSubmit={addEnvironment}><div className="modal-body"><div className="segmented add-tabs"><button type="button" aria-pressed={addMode === 'create'} disabled={!!busy} onClick={() => {setAddMode('create');setFormError('');}}>{t('app.createEnvTab')}</button><button type="button" aria-pressed={addMode === 'register'} disabled={!!busy} onClick={() => {setAddMode('register');setFormError('');}}>{t('app.registerDirTab')}</button></div><p>{t(addMode === 'create' ? 'app.createEnvNote' : 'app.registerEnvNote')}</p><label className="field">{t('app.envNameLabel')}<input required maxLength={100} value={name} onChange={event => {setName(event.target.value);setFormError('');}} placeholder={t('app.envNamePlaceholder')}/></label>{addMode === 'register' && <label className="field">{t('app.configDirLabel')}<input required value={root} onChange={event => {setRoot(event.target.value);setFormError('');}} placeholder="/path/to/claude-config" spellCheck={false}/><small>{t('app.fontFamilyNote')}</small></label>}{formError && <div role="alert">{addMode==='register'?<><Notice tone="error">{t(formError instanceof RequestError&&formError.code==='io_error'&&formError.reason==='not_found'?'app.registerMissingSource':'app.registerFailed')}</Notice><details><summary>{t('app.registerDiagnostics')}</summary><p className="small-print">{errorText(formError)}</p>{formError instanceof RequestError&&formError.reason&&<code>{formError.reason}</code>}</details></>:<Notice tone="error">{errorText(formError)}</Notice>}</div>}</div><div className="modal-footer"><button type="button" disabled={!!busy} onClick={closeAdd}>{t('app.cancel')}</button><button className="primary" disabled={!!busy || !name.trim() || (addMode === 'register' && !root.trim())} type="submit">{busy === 'add' ? t('app.processing') : t(addMode === 'create' ? 'app.createEnv' : 'app.addEnv')}</button></div></form></Modal>}
     {playroom && <Modal title={t('app.playroomTitle')} wide onClose={closeClawd}><div className="modal-body playroom-body"><ClawdPlayroom reducedMotion={!motion.animations} initialTab={playroom}/></div></Modal>}
-    {dialog === 'remote' && <Modal title={t('app.hostSsh')} wide onClose={() => setDialog(null)}><div className="modal-body"><RemotePanel current={hostAlias} onOpenLaunch={(alias,record)=>{setHandoff({task:"recover_results",hostAlias:alias,launch:record,observedAt:new Date().toISOString()});setDialog(null);setPage("agent");}} onRemoved={alias => { if (hostAlias === alias) { activeHost.current = null; setHostAlias(null); setSelectedId(''); setFlow(null); setError(''); setPage('environments'); } }} onOpenReceipt={(alias, receipt, environment) => { activeHost.current = alias; setHostAlias(alias); setSelectedId(environment.id); setDialog(null); setFlow({ hostAlias: alias, environment, receipt }); setError(''); setBusy(''); setPage('history'); }} onSelect={alias => { activeHost.current = alias; setHostAlias(alias); setSelectedId(''); setDialog(null); setFlow(null); setError(''); setBusy(''); setPage('environments'); }}/></div><div className="modal-footer"><button onClick={() => setDialog(null)}>{t('app.done')}</button></div></Modal>}
+    {dialog === 'remote' && <Modal title={t('app.hostSsh')} wide onClose={() => setDialog(null)}><div className="modal-body"><RemotePanel current={hostAlias} onOpenBoundedTask={openBoundedTask} onOpenLaunch={(alias,record)=>{setHandoff({task:"recover_results",hostAlias:alias,launch:record,observedAt:new Date().toISOString()});setDialog(null);setPage("agent");}} onRemoved={alias => { if (hostAlias === alias) { activeHost.current = null; setHostAlias(null); setSelectedId(''); setFlow(null); setError(''); setPage('environments'); } }} onOpenReceipt={(alias, receipt, environment) => { activeHost.current = alias; setHostAlias(alias); setSelectedId(environment.id); setDialog(null); setFlow({ hostAlias: alias, environment, receipt }); setError(''); setBusy(''); setPage('history'); }} onSelect={alias => { activeHost.current = alias; setHostAlias(alias); setSelectedId(''); setDialog(null); setFlow(null); setError(''); setBusy(''); setPage('environments'); }}/></div><div className="modal-footer"><button onClick={() => setDialog(null)}>{t('app.done')}</button></div></Modal>}
     {dialog === 'browser' && <Modal title={t('app.browserSpace')} wide onClose={() => setDialog(null)}><div className="modal-body"><BrowserPanel/></div><div className="modal-footer"><button onClick={() => setDialog(null)}>{t('app.done')}</button></div></Modal>}
     {dialog === 'settings' && <Modal title={t('app.settingsModulesTitle')} wide onClose={() => setDialog(null)}><div className="modal-body settings-body"><h3>{t('app.appearance')}</h3><LanguageSwitch/><ThemeSwitch theme={theme} onChange={setTheme}/><p className="small-print">{t('app.appearanceNote')}</p><div className="motion-settings"><h4>{t('app.motionTitle')}</h4>{([['animations','app.motionAnimations'],['logoBlink','app.motionLogo'],['terminalBlink','app.motionTerminal']] as const).map(([key,label])=><label className="motion-setting" key={key}><span>{t(label)}</span><input type="checkbox" aria-label={t(label)} checked={motion[key]} onChange={event=>setMotion(current=>({...current,[key]:event.target.checked}))}/></label>)}<p className="small-print">{t('app.motionNote')}</p></div><div className="settings-links"><button className="section-action" onClick={() => setDialog('remote')}>{t('app.hostSsh')}<Icon name="arrow" size={14}/></button><button className="section-action" onClick={() => setDialog('updates')}>{t('app.versionUpdates')}<Icon name="arrow" size={14}/></button></div><h3 className="separated">{t('app.capabilitiesTitle')}</h3><p className="muted">{t('app.capabilitiesNote')}</p><div className="capability-list">{capabilities.map(capability => <div className="capability" key={capability.name}><div><strong>{p(capability.name)}</strong><p>{p(capability.reason)}</p></div><Status value={capability.status}/></div>)}</div><button className="section-action" onClick={() => setDialog('browser')}>{t('app.browserPairingCleanup')}<Icon name="arrow" size={15}/></button><Notice>{t('app.settingsNote')}</Notice><div className="fact-row"><span>{t('app.dataPrivacy')}</span><span>{t('app.dataPrivacyNote')}</span></div></div><div className="modal-footer"><button onClick={() => setDialog(null)}>{t('app.done')}</button></div></Modal>}
     <AppUpdates visible={dialog === 'updates'} disabled={!!busy || packageActivity.length > 0 || !!flow || !!launchTarget} onClose={() => setDialog('settings')}/>
