@@ -19,7 +19,7 @@ python3 -m http.server 4317 --bind 127.0.0.1 \
   --directory candidate-packages/site-build
 ```
 
-中文 markup／paired copy 有变更时，先运行 `node scripts/prepare-site-languages.mjs`；`--check` 和 `site-ui` 会拒绝过期 English 页面。完整 payload 供应 `/`、`/download/`、`/guide/`、`/inside/`、`/releases/`、16 篇 `/guide/<article>/` 及精确 `/en/` mirrors；无需 JavaScript 就有各自的正文、SVG 图注、元数据与指南。`site-routes.mjs` 是 finite route／文档源 map，指南正文由成对 repo Markdown 生成；修改 guide source 后须重新生成。首页语言在原节点更新，次级页切换到同一 article／route 的另一语言。下载与发行页只消费已核对公开字节的 canonical release record；缺少记录时保留明确不可下载状态。`site-ui` 另检查切换／history 后游戏、视频播放、details 与旅程仍是原实例。源文件也可直接本地预览，但只有完整 payload 含实际短片与分享图。`site-build.json` 记录打包时的 source revision、dirty 状态及公开文件字节数，不包含输入目录或账户信息；它是来源声明，不是签名或完整性认证。正式更新优先在已提交的 clean source 上重新打包，不修改旧 manifest 来冒充另一个 revision。
+中文 markup／paired copy 有变更时，先运行 `node scripts/prepare-site-languages.mjs`；`--check` 和 `site-ui` 会拒绝过期 English 页面。完整 payload 供应 `/`、`/download/`、`/guide/`、`/inside/`、`/releases/`、16 篇 `/guide/<article>/` 及精确 `/en/` mirrors；无需 JavaScript 就有各自的正文、SVG 图注、元数据与指南。`site-routes.mjs` 是 finite route／文档源 map，指南正文由成对 repo Markdown 生成；修改 guide source 后须重新生成。首页语言在原节点更新，次级页切换到同一 article／route 的另一语言。下载与发行页只消费已核对公开字节的 canonical release record。输入该记录后，打包器也用同一 App 版本和通道更新中英首页的两处版本标签。缺少记录时保留源码预览与明确不可下载状态。`site-ui` 另检查切换／history 后游戏、视频播放、details 与旅程仍是原实例。源文件也可直接本地预览，但只有完整 payload 含实际短片与分享图。`site-build.json` 记录打包时的 source revision、dirty 状态及公开文件字节数，不包含输入目录或账户信息；它是来源声明，不是签名或完整性认证。正式更新优先在已提交的 clean source 上重新打包，不修改旧 manifest 来冒充另一个 revision。
 
 正式域名曾实际返回 CSS `max-age=14400`；回访浏览器会继续使用旧样式，即使 `_headers` 的目标策略已经改为立即 revalidate。两条 canonical stylesheet 入口因此使用版本 query，CSS 字节变更时更新该 query 并重新生成 English。线上检查要包含一次正常缓存的回访，不以禁用浏览器缓存代替最终验收；此做法不改变 Cloudflare 账号缓存设置。
 

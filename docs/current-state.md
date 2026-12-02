@@ -1,5 +1,11 @@
 # 当前状态
 
+## 2026-12-03 保守修复分支
+
+`cove/safe-fixes-20261202` 的开发源码恢复合成预览中的记录分页、启动记录和静态认证检查。原任务分页和执行上下文可以在本地读取工作包时独立返回。Agent 交接按所选 CLI 的接口证据显示后续检查范围，保留仍受支持的原任务查询。
+
+远程全量回执超出 2 MiB 时，App 转入原 runner 的只读分段详情。一次性 Alpine arm64 guest 的真实 OpenSSH 分别核对短任务、旧 runner、超限预览与大回执。大回执约 4.03 MB，原 ID 的 header 和 20 步分别为 605 和 29,152 bytes，控制端记录字节一致。站点打包用同一发布记录投影中英首页、下载和发行页，手动与签名两种合成 0.2.1 投影均已读回。发布状态以以下 0.2.0 记录为准。
+
 ## 2026-11-15：0.2.0 Preview 已公开
 
 [App／三平台 CLI v0.2.0 Preview](https://github.com/IndelibleVivi/lintel-cc/releases/tag/v0.2.0) 于 2026-11-15 13:01 UTC 公开，保持 prerelease，未设为 stable／Latest。tag 与冻结 source 为 `85e2f435fe815806071fe848f39e2cc6d08d3ef9`；[PR #11](https://github.com/IndelibleVivi/lintel-cc/pull/11) 已合并为 `a9d481574763163d2db002e0f68fcbc7033d6f76`。后续发布状态／指南维护不重建或改写该包。

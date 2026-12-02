@@ -24,6 +24,12 @@ if(out.startsWith(repo+path.sep)&&spawnSync('git',['check-ignore','-q',out],{cwd
 const site=path.join(repo,'apps/site');
 await checkSiteLanguages();
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function projectHomeRelease(source, release, route) {
+ const marker=/<span data-site-app-release-label>[^<]*<\/span>/g;
+ if([...source.matchAll(marker)].length!==2)throw new Error(`Expected two App release labels in ${route}`);
+ const label=`${escape(release.version)} ${release.channel.toUpperCase()}`;
+ return source.replace(marker,()=>`<span data-site-app-release-label>${label}</span>`);
+}
 function releaseDirectoryBlock(release,language,updater){
  const links=release.downloads.map(a=>{
   const platform=a.platform==='darwin-aarch64'?'Apple Silicon':'Intel';
@@ -83,7 +89,7 @@ if(releases.length){
   const security=`<span data-site-release-security data-developer-id="${escape(primary.apple_security.developer_id)}" data-notarization="${escape(primary.apple_security.notarization)}">${escape(releaseSecurityCopy(language,primary.apple_security.developer_id,primary.apple_security.notarization))}</span>`;
   const block=`<!-- lintel-app-release:start --><div class="preview-note"><span>${primary.channel==='stable'?'STABLE':'PREVIEW'} / ${escape(primary.version)}</span><div class="trial-actions">${links}</div><p>${copy('installation')} ${security}</p><p>${copy('privacy')}<a href="https://github.com/IndelibleVivi/lintel-cc/blob/main/docs/app-updates${language==='en'?'.en':''}.md">${copy('guide')} ↗</a></p></div><!-- lintel-app-release:end -->`;
   const source=language==='zh'?html:await readFile(path.join(site,name),'utf8');
-  const projected=source.replace(/<!-- lintel-app-release:start -->[\s\S]*?<!-- lintel-app-release:end -->/,block).replace(/0\.1\.0 PREVIEW/g,`${escape(primary.version)} ${primary.channel.toUpperCase()}`);
+  const projected=projectHomeRelease(source.replace(/<!-- lintel-app-release:start -->[\s\S]*?<!-- lintel-app-release:end -->/,block),primary,name);
   await writeFile(path.join(out,name),projected);files.find(f=>f.path===name).bytes=Buffer.byteLength(projected);
  }
  await mkdir(path.join(out,'updates'));
@@ -110,7 +116,7 @@ if(manualReleases.length){
   const security=`<span data-site-release-security data-developer-id="${escape(primary.apple_security.developer_id)}" data-notarization="${escape(primary.apple_security.notarization)}">${escape(releaseSecurityCopy(language,primary.apple_security.developer_id,primary.apple_security.notarization))}</span>`;
   const block=`<!-- lintel-app-release:start --><div class="preview-note"><span>${primary.channel==='stable'?'STABLE':'PREVIEW'} / ${escape(primary.version)}</span><div class="trial-actions">${links}</div><p>${copy('installation')} ${copy('manual')} ${security}</p><p>${copy('privacy')}<a href="https://github.com/IndelibleVivi/lintel-cc/blob/main/docs/app-updates${language==='en'?'.en':''}.md">${copy('guide')} ↗</a></p></div><!-- lintel-app-release:end -->`;
   const source=language==='zh'?html:await readFile(path.join(site,name),'utf8');
-  const projected=source.replace(/<!-- lintel-app-release:start -->[\s\S]*?<!-- lintel-app-release:end -->/,block).replace(/0\.1\.0 PREVIEW/g,`${escape(primary.version)} ${primary.channel.toUpperCase()}`);
+  const projected=projectHomeRelease(source.replace(/<!-- lintel-app-release:start -->[\s\S]*?<!-- lintel-app-release:end -->/,block),primary,name);
   await writeFile(path.join(out,name),projected);files.find(f=>f.path===name).bytes=Buffer.byteLength(projected);
  }
  const data=JSON.stringify({schema:'lintel.app-downloads/1',releases:manualReleases},null,2);await writeFile(path.join(out,'app-downloads.json'),data,{flag:'wx'});files.push({path:'app-downloads.json',bytes:Buffer.byteLength(data)});

@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {newer,validateRecord,buildConfiguration,releaseBuildEnvironment,prepare,prepareManual,verifyArtifact,validatePublicRelease,validateManualRecord,validateManualPublicRelease} from '../scripts/app-release.mjs';
 import {fixture} from './fixtures/app_update_fixture.mjs';
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-function record(f){return {schema:'lintel.app-release/1',version:'0.2.0',previous_version:'0.1.0',channel:'preview',source_revision:'a'.repeat(40),pubkey:f.pubkey,notes:'Synthetic test only',pub_date:'2026-10-09T00:00:00Z',platforms:{'darwin-aarch64':{archive_path:f.archive,signature_path:f.signaturePath,dmg_path:f.dmg,archive_name:'Lintel_0.2.0_aarch64.app.tar.gz',dmg_name:'Lintel_0.2.0_aarch64.dmg'}}};}
+function record(f,version='0.2.0'){return {schema:'lintel.app-release/1',version,previous_version:'0.1.0',channel:'preview',source_revision:'a'.repeat(40),pubkey:f.pubkey,notes:'Synthetic test only',pub_date:'2026-10-09T00:00:00Z',platforms:{'darwin-aarch64':{archive_path:f.archive,signature_path:f.signaturePath,dmg_path:f.dmg,archive_name:`Lintel_${version}_aarch64.app.tar.gz`,dmg_name:`Lintel_${version}_aarch64.dmg`}}};}
 test('strict SemVer and frozen release configuration',()=>{
  assert.equal(newer('0.1.0-preview.1','0.1.0'),false);assert.equal(newer('0.1.0+build.2','0.1.0+build.1'),false);
  assert.equal(newer('0.2.0-preview.2','0.1.0'),true);assert.equal(newer('0.2.0-preview.10','0.2.0-preview.9'),true);
@@ -98,9 +98,16 @@ test('verify-public CLI dispatches prepared manual and signed records and reject
   const refused=run(path.join(dir,`${name}-wrong`));assert.notEqual(refused.status,0);assert.match(refused.stderr,/digest differs/);
  }
 });
+function assertProjectedLabels(zh,en,release){
+ const expected=`${release.version} ${release.channel.toUpperCase()}`;
+ for(const page of [zh,en]){
+  assert.deepEqual([...page.matchAll(/<span data-site-app-release-label>([^<]+)<\/span>/g)].map(m=>m[1]),[expected,expected]);
+  assert.ok(page.includes(release.downloads[0].url));
+ }
+}
 test('site projects manual downloads without any updater feed',async()=>{
  const dir=await mkdtemp(path.join(tmpdir(),'lintel-manual-site-')),f=fixture(path.join(dir,'fixture'));
- const outputs=await prepareManual({schema:'lintel.app-release-manual/1',version:'0.2.0',previous_version:'0.1.0',channel:'preview',source_revision:'a'.repeat(40),notes:'Synthetic test only',pub_date:'2026-10-09T00:00:00Z',platforms:{'darwin-aarch64':{dmg_path:f.dmg,dmg_name:'Lintel_0.2.0_aarch64.dmg'}}});
+ const outputs=await prepareManual({schema:'lintel.app-release-manual/1',version:'0.2.1',previous_version:'0.1.0',channel:'preview',source_revision:'a'.repeat(40),notes:'Synthetic test only',pub_date:'2026-10-09T00:00:00Z',platforms:{'darwin-aarch64':{dmg_path:f.dmg,dmg_name:'Lintel_0.2.1_aarch64.dmg'}}});
  const media=path.join(dir,'media');await mkdir(media);await writeFile(path.join(media,'lintel-intro.mp4'),'synthetic media');await writeFile(path.join(media,'lintel-film-poster.jpg'),'synthetic poster');
  const rec=path.join(dir,'release.json');await writeFile(rec,JSON.stringify(outputs.release));
  const pack=(out,extra=[])=>spawnSync(process.execPath,[path.join(repo,'scripts/prepare-site.mjs'),'--media-dir',media,'--out',path.join(dir,out),...extra],{cwd:repo,encoding:'utf8'});
@@ -109,15 +116,18 @@ test('site projects manual downloads without any updater feed',async()=>{
  assert.equal(pack('manual',['--app-manual',rec]).status,0);
  const html=await readFile(path.join(dir,'manual/index.html'),'utf8');assert.match(html,/Apple Silicon/);assert.match(html,/未启用 App 内更新/);assert.match(html,/公证状态：unverified/);
  const en=await readFile(path.join(dir,'manual/en/index.html'),'utf8');assert.match(en,/In-app updates are not enabled/);
+ assertProjectedLabels(html,en,reviewed);
  const names=(await import('node:fs/promises')).readdir;assert.equal((await names(path.join(dir,'manual'))).includes('updates'),false,'Manual packaging must not write an updater feed');
- const build=JSON.parse(await readFile(path.join(dir,'manual/site-build.json')));assert.match(build.kind,/no updater feed/);assert.deepEqual(build.app_release_versions,[{channel:'preview',version:'0.2.0'}]);
+ const build=JSON.parse(await readFile(path.join(dir,'manual/site-build.json')));assert.match(build.kind,/no updater feed/);assert.deepEqual(build.app_release_versions,[{channel:'preview',version:'0.2.1'}]);
  const downloads=JSON.parse(await readFile(path.join(dir,'manual/app-downloads.json')));assert.equal(downloads.releases[0].schema,'lintel.app-release-manual-public/1');
  const downloadPage=await readFile(path.join(dir,'manual/download/index.html'),'utf8');
  const downloadEn=await readFile(path.join(dir,'manual/en/download/index.html'),'utf8');
  const releasesPage=await readFile(path.join(dir,'manual/releases/index.html'),'utf8');
- for(const page of [downloadPage,downloadEn,releasesPage]){
+ const releasesEn=await readFile(path.join(dir,'manual/en/releases/index.html'),'utf8');
+ for(const page of [downloadPage,downloadEn,releasesPage,releasesEn]){
+  assert.ok(page.includes(reviewed.downloads[0].url));
   assert.match(page,/data-download-app="verified"/);
-  assert.match(page,/data-release-version="0\.2\.0"/);
+  assert.match(page,/data-release-version="0\.2\.1"/);
   assert.match(page,/\b[a-f0-9]{64}\b/,'verified page carries the asset digest');
   assert.match(page,/Manual download|仅手动|notarization|公证|In-app updates|未启用 App 内更新/);
   assert.ok(page.includes(outputs.release.source_revision));
@@ -132,7 +142,7 @@ test('site projects manual downloads without any updater feed',async()=>{
  assert.notEqual(pack('mixed',['--app-release',signedRec,'--app-manual',rec]).status,0,'Signed and manual download stories must not mix');
 });
 test('site packages only explicit verified metadata, no binaries or invented Release',async()=>{
- const dir=await mkdtemp(path.join(tmpdir(),'lintel-app-site-')),f=fixture(path.join(dir,'fixture')),outputs=await prepare(record(f));
+ const dir=await mkdtemp(path.join(tmpdir(),'lintel-app-site-')),f=fixture(path.join(dir,'fixture'),'0.2.1'),outputs=await prepare(record(f,'0.2.1'));
  const media=path.join(dir,'media');await mkdir(media);await writeFile(path.join(media,'lintel-intro.mp4'),'synthetic media');await writeFile(path.join(media,'lintel-film-poster.jpg'),'synthetic poster');
  const rec=path.join(dir,'release.json');await writeFile(rec,JSON.stringify(outputs.release));
  const pack=(out,extra=[])=>spawnSync(process.execPath,[path.join(repo,'scripts/prepare-site.mjs'),'--media-dir',media,'--out',path.join(dir,out),...extra],{cwd:repo,encoding:'utf8'});
@@ -195,14 +205,16 @@ test('site packages only explicit verified metadata, no binaries or invented Rel
  const duplicate=structuredClone(reviewed);duplicate.downloads[0].platform='darwin-x86_64';assert.throws(()=>validatePublicRelease(duplicate),/platform/);
  assert.equal(pack('metadata',['--app-release',rec]).status,0);
  const html=await readFile(path.join(dir,'metadata/index.html'),'utf8');assert.match(html,/Apple Silicon/);assert.match(html,/公证状态：unverified/);
- const verifiedDownload=await readFile(path.join(dir,'metadata/download/index.html'),'utf8');
- const verifiedReleases=await readFile(path.join(dir,'metadata/en/releases/index.html'),'utf8');
- for(const page of [verifiedDownload,verifiedReleases]){
+ const homeEn=await readFile(path.join(dir,'metadata/en/index.html'),'utf8');
+ assertProjectedLabels(html,homeEn,reviewed);
+ for(const route of ['download','en/download','releases','en/releases']){
+  const page=await readFile(path.join(dir,'metadata',route,'index.html'),'utf8');
+  assert.ok(page.includes(reviewed.downloads[0].url));
   assert.match(page,/data-download-app="verified"/);
-  assert.match(page,/data-release-version="0\.2\.0"/);
+  assert.match(page,/data-release-version="0\.2\.1"/);
   assert.ok(page.includes(outputs.release.source_revision));
  }
- const feed=JSON.parse(await readFile(path.join(dir,'metadata/updates/preview.json')));assert.equal(feed.version,'0.2.0');assert.deepEqual(feed.platforms,outputs.updaterFeed.platforms);
+ const feed=JSON.parse(await readFile(path.join(dir,'metadata/updates/preview.json')));assert.equal(feed.version,'0.2.1');assert.deepEqual(feed.platforms,outputs.updaterFeed.platforms);
  const build=JSON.parse(await readFile(path.join(dir,'metadata/site-build.json')));assert.equal(build.files.some(f=>f.path.endsWith('.dmg')||f.path.endsWith('.app.tar.gz')),false);
  const headers=await readFile(path.join(dir,'metadata/_headers'),'utf8'),rules=new Map();let current;
  for(const line of headers.split('\n')){if(line.startsWith('/')){current=line;rules.set(current,[]);}else if(line.trim().startsWith('Cache-Control:'))rules.get(current).push(line.trim());}
